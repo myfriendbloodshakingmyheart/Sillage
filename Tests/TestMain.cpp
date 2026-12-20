@@ -145,6 +145,19 @@ int main()
         const double wrapStep = std::abs (x[looped->loopStart] - x[looped->loopEnd - 1]);
         check (wrapStep <= maxStep * 1.05, rs.flatten ? "raccord de boucle sans saut (tenue)" : "raccord de boucle sans saut",
                wrapStep / maxStep);
+
+        // Same level at both ends of the loop: no level jump at each turn.
+        const int win = (int) (0.25 * sr);
+        auto rms = [&] (int from)
+        {
+            double e = 0.0;
+            for (int i = from; i < from + win; ++i) e += (double) x[i] * x[i];
+            return std::sqrt (e / win);
+        };
+        const double startDb = 20.0 * std::log10 (rms (looped->loopStart));
+        const double endDb   = 20.0 * std::log10 (rms (looped->loopEnd - (int) (0.5 * sr) - win));
+        check (std::abs (startDb - endDb) < 1.5, rs.flatten ? "niveau stable dans la boucle (tenue, dB)" : "niveau stable dans la boucle (dB)",
+               startDb - endDb);
     }
 
     // 5. Voices: note on, hold, note off, with both layers, at two pitches.
