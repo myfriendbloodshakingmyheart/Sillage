@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/36613081/README.md)
 # Sillage
 
 **Sillage** est un instrument (VST3, AU, application autonome) qui ne garde d'un son que sa résonance.
