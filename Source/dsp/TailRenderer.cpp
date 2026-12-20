@@ -175,11 +175,50 @@ RenderedTail::Ptr renderTail (const SourceAudio& source, const AnalysisResult& a
 
     // 4. Loop with a baked crossfade, or fade-out at the end.
     const int xfade = std::min ((int) (0.5 * sr), n / 6);
-    const int loopEnd = n;
-    const int loopStart = std::max (fadeIn + xfade, (int) ((rs.flatten ? 0.1 : 0.35) * n));
+    int loopStart = 0, loopEnd = n;
+    if (rs.flatten)
+    {
+        loopStart = std::max (fadeIn + xfade, (int) (0.1 * n));
+    }
+    else
+    {
+        // Natural decay until the loop, then a steady loop of at most 6 s taken
+        // early enough in the tail to stay well above the noise.
+        loopStart = std::max (fadeIn + xfade, std::min ((int) (0.35 * n), (int) (1.5 * sr)));
+        loopEnd   = std::min (n, loopStart + (int) (6.0 * sr));
+    }
 
     if (rs.loop && xfade > (int) (0.01 * sr) && loopEnd - loopStart > 2 * xfade)
     {
+        // Without "Tenue", the loop region still decays: its end would be quieter
+        // than its start and the level would jump up at every turn. Remove the
+        // decay inside the loop (linear fit of the level in dB), so both ends match.
+        if (! rs.flatten)
+        {
+            const int from = loopStart - xfade;
+            const auto env = rmsEnvelope (x, hop, hop * 5);
+            double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+            int count = 0;
+            for (int h = from / hop; h * hop < loopEnd && h < (int) env.size(); ++h)
+            {
+                if (env[(size_t) h] <= 0.0f) continue;
+                const double t = (h * hop - from) / sr;
+                const double y = 20.0 * std::log10 ((double) env[(size_t) h]);
+                sx += t; sy += y; sxx += t * t; sxy += t * y;
+                ++count;
+            }
+            const double den = count * sxx - sx * sx;
+            if (count > 2 && den > 1e-12)
+            {
+                const double slope = std::min (0.0, (count * sxy - sx * sy) / den); // dB per second
+                for (int i = from; i < loopEnd; ++i)
+                {
+                    const double boost = std::min (maxBoostDb, -slope * (i - from) / sr);
+                    x[(size_t) i] *= (float) std::pow (10.0, boost / 20.0);
+                }
+            }
+        }
+
         // Correlation of the two crossfaded segments decides the fade law:
         // equal gain for correlated material, equal power for uncorrelated.
         double ab = 0.0, aa = 0.0, bb = 0.0;
@@ -200,6 +239,7 @@ RenderedTail::Ptr renderTail (const SourceAudio& source, const AnalysisResult& a
             auto& a = x[(size_t) (loopEnd - xfade + i)];
             a = (float) (a * gOut + x[(size_t) (loopStart - xfade + i)] * gIn);
         }
+        x.resize ((size_t) loopEnd); // nothing after the loop is ever played
         tail->looping   = true;
         tail->loopStart = loopStart;
         tail->loopEnd   = loopEnd;
@@ -233,7 +273,7 @@ RenderedTail::Ptr renderTail (const SourceAudio& source, const AnalysisResult& a
             tail->envelope[h] = ref > 0.0f ? env[h] / ref : 0.0f;
     }
 
-    tail->audio.setSize (1, n);
+    tail->audio.setSize (1, (int) x.size());
     std::copy (x.begin(), x.end(), tail->audio.getWritePointer (0));
     return tail;
 }
