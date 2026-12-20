@@ -105,8 +105,11 @@ void SpectrumView::mouseExit (const juce::MouseEvent&)
 void SpectrumView::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    g.setColour (colours::panel);
-    g.fillRoundedRectangle (bounds, 6.0f);
+    g.setGradientFill (juce::ColourGradient (colours::panel.brighter (0.08f), bounds.getTopLeft(),
+                                             colours::panel.darker (0.3f), bounds.getBottomLeft(), false));
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (colours::magenta.withAlpha (0.35f));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, 1.0f);
 
     const auto area = plotArea();
     const juce::Font small (juce::FontOptions (11.0f));
@@ -128,8 +131,7 @@ void SpectrumView::paint (juce::Graphics& g)
     {
         g.setColour (colours::dim);
         g.setFont (juce::Font (juce::FontOptions (14.0f)));
-        g.drawText (juce::String::fromUTF8 ("Les partiels de la queue appara\xc3\xae" "tront ici"),
-                    getLocalBounds(), juce::Justification::centred);
+        g.drawText ("The partials of the tail will show up here", getLocalBounds(), juce::Justification::centred);
         return;
     }
 
@@ -160,12 +162,31 @@ void SpectrumView::paint (juce::Graphics& g)
     fill.lineTo (area.getRight(), area.getBottom());
     fill.lineTo (area.getX(), area.getBottom());
     fill.closeSubPath();
-    g.setColour (colours::cool.withAlpha (0.12f));
-    g.fillPath (fill);
-    g.setColour (colours::cool.withAlpha (0.8f));
-    g.strokePath (spectrum, juce::PathStrokeType (1.2f));
+    // Full rainbow stretched from the first to the last partial
+    const auto n = analysis->partials.size();
+    const float xFirst = n > 0 ? xForFreq (analysis->partials.front().freq) : area.getX();
+    const float xLast  = n > 1 ? xForFreq (analysis->partials.back().freq) : area.getRight();
+    auto partialColour = [&] (size_t i)
+    {
+        const float x = xForFreq (analysis->partials[i].freq);
+        return colours::rainbow (xLast > xFirst ? (x - xFirst) / (xLast - xFirst) : 0.0f);
+    };
 
-    g.setColour (colours::dim.withAlpha (0.5f));
+    juce::ColourGradient rainbowFill (colours::rainbow (0.0f).withAlpha (0.28f), xFirst, 0.0f,
+                                      colours::rainbow (1.0f).withAlpha (0.28f), xLast, 0.0f, false);
+    juce::ColourGradient rainbowLine (colours::rainbow (0.0f), xFirst, 0.0f,
+                                      colours::rainbow (1.0f), xLast, 0.0f, false);
+    for (float t : { 0.25f, 0.5f, 0.75f })
+    {
+        rainbowFill.addColour (t, colours::rainbow (t).withAlpha (0.28f));
+        rainbowLine.addColour (t, colours::rainbow (t));
+    }
+    g.setGradientFill (rainbowFill);
+    g.fillPath (fill);
+    g.setGradientFill (rainbowLine);
+    g.strokePath (spectrum, juce::PathStrokeType (1.4f));
+
+    g.setColour (colours::dim.withAlpha (0.45f));
     juce::Path floorLine;
     const float dashes[] = { 3.0f, 4.0f };
     juce::PathStrokeType (1.0f).createDashedStroke (floorLine, curve (analysis->floorDb), dashes, 2);
@@ -177,13 +198,28 @@ void SpectrumView::paint (juce::Graphics& g)
         const auto& p = analysis->partials[i];
         const bool on = (selection >> i) & 1u;
         const float x = xForFreq (p.freq), y = yForDb (p.db);
-        const auto colour = on ? colours::accent : colours::dim.withAlpha (0.55f);
-        g.setColour (colour.withAlpha (on ? 0.45f : 0.3f));
-        g.drawLine (x, y, x, area.getBottom(), (int) i == hovered ? 2.5f : 1.5f);
-        g.setColour (colour);
-        const float r = (int) i == hovered ? 5.5f : 4.0f;
-        if (on) g.fillEllipse (x - r, y - r, 2 * r, 2 * r);
-        else    g.drawEllipse (x - r, y - r, 2 * r, 2 * r, 1.5f);
+        const auto colour = on ? partialColour (i) : colours::dim.withAlpha (0.5f);
+        const float r = (int) i == hovered ? 6.5f : 4.5f;
+        if (on)
+        {
+            juce::Path stem;
+            stem.startNewSubPath (x, y);
+            stem.lineTo (x, area.getBottom());
+            colours::strokeGlow (g, stem, colour.withAlpha (0.8f), (int) i == hovered ? 2.0f : 1.2f);
+            g.setColour (colour.withAlpha (0.3f));
+            g.fillEllipse (x - r * 2.0f, y - r * 2.0f, 4.0f * r, 4.0f * r);
+            g.setColour (colour);
+            g.fillEllipse (x - r, y - r, 2 * r, 2 * r);
+            g.setColour (juce::Colours::white);
+            g.fillEllipse (x - r * 0.4f, y - r * 0.4f, r * 0.8f, r * 0.8f);
+        }
+        else
+        {
+            g.setColour (colour.withAlpha (0.35f));
+            g.drawLine (x, y, x, area.getBottom(), 1.0f);
+            g.setColour (colour);
+            g.drawEllipse (x - r, y - r, 2 * r, 2 * r, 1.5f);
+        }
     }
 
     // Info about the hovered partial
@@ -195,10 +231,10 @@ void SpectrumView::paint (juce::Graphics& g)
         const int cents = (int) std::round ((midi - nearest) * 100.0);
         juce::String info;
         info << "#" << (hovered + 1) << "   " << juce::String (p.freq, 1) << " Hz   "
-             << juce::MidiMessage::getMidiNoteName (nearest, true, true, 3)
+             << juce::MidiMessage::getMidiNoteName (nearest, true, true, 4)
              << (cents >= 0 ? " +" : " ") << cents << " ct   " << juce::String (p.db, 1) << " dB";
-        g.setColour (colours::text);
-        g.setFont (juce::Font (juce::FontOptions (12.5f)));
+        g.setColour (partialColour ((size_t) hovered));
+        g.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
         g.drawText (info, area.reduced (6.0f).toNearestInt(), juce::Justification::topRight);
     }
 }

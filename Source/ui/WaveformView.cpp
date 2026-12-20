@@ -38,14 +38,16 @@ void WaveformView::computePeaks()
 void WaveformView::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
-    g.setColour (colours::panel);
-    g.fillRoundedRectangle (bounds, 6.0f);
+    g.setColour (colours::panel.withAlpha (0.85f));
+    g.fillRoundedRectangle (bounds, 8.0f);
+    g.setColour (colours::cyan.withAlpha (0.35f));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 8.0f, 1.0f);
 
     if (source == nullptr)
     {
-        g.setColour (colours::dim);
-        g.setFont (juce::Font (juce::FontOptions (14.0f)));
-        g.drawText (juce::String::fromUTF8 ("D\xc3\xa9pose un fichier audio ici"), getLocalBounds(), juce::Justification::centred);
+        g.setColour (colours::cyan);
+        g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::bold)));
+        g.drawText ("DROP AN AUDIO FILE HERE", getLocalBounds(), juce::Justification::centred);
         return;
     }
 
@@ -56,19 +58,25 @@ void WaveformView::paint (juce::Graphics& g)
     const float mid = bounds.getCentreY(), halfH = bounds.getHeight() * 0.42f;
     const int tailPx = analysis != nullptr ? (int) ((juce::int64) analysis->tailStart * getWidth() / std::max (1, n)) : 0;
 
+    const float width = (float) std::max (1, (int) peaks.size());
     for (int px = 0; px < (int) peaks.size(); ++px)
     {
         const auto [lo, hi] = peaks[(size_t) px];
-        g.setColour (px < tailPx ? colours::dim.withAlpha (0.35f) : colours::cool);
+        // Cyan to magenta along the sound, the attack greyed out
+        const auto colour = colours::cyan.interpolatedWith (colours::magenta, (float) px / width);
+        g.setColour (px < tailPx ? colours::dim.withAlpha (0.3f) : colour);
         g.drawVerticalLine (px, mid - hi * halfH, mid - lo * halfH + 1.0f);
     }
 
     if (analysis != nullptr && analysis->ok)
     {
-        g.setColour (colours::accent);
-        g.drawVerticalLine (tailPx, bounds.getY() + 4.0f, bounds.getBottom() - 4.0f);
-        g.setFont (juce::Font (juce::FontOptions (11.0f)));
-        g.drawText ("queue", tailPx + 4, 4, 60, 14, juce::Justification::left);
+        juce::Path marker;
+        marker.startNewSubPath ((float) tailPx, bounds.getY() + 4.0f);
+        marker.lineTo ((float) tailPx, bounds.getBottom() - 4.0f);
+        colours::strokeGlow (g, marker, colours::yellow, 1.5f);
+        g.setColour (colours::yellow);
+        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+        g.drawText ("TAIL", tailPx + 5, 4, 60, 14, juce::Justification::left);
 
         // Loop region, in source coordinates. Only meaningful at the source rate.
         if (tail != nullptr && tail->looping)
@@ -78,10 +86,12 @@ void WaveformView::paint (juce::Graphics& g)
                 return (float) ((juce::int64) (analysis->tailStart + tailSample) * getWidth() / std::max (1, n));
             };
             const float a = toPx (tail->loopStart), b = toPx (tail->loopEnd);
-            g.setColour (colours::accent.withAlpha (0.12f));
-            g.fillRect (juce::Rectangle<float> (a, bounds.getY(), b - a, bounds.getHeight()));
-            g.setColour (colours::accent.withAlpha (0.7f));
-            g.drawText ("boucle", (int) a + 4, getHeight() - 18, 60, 14, juce::Justification::left);
+            const juce::Rectangle<float> loopArea (a, bounds.getY() + 1.0f, b - a, bounds.getHeight() - 2.0f);
+            g.setGradientFill (juce::ColourGradient (colours::magenta.withAlpha (0.28f), loopArea.getTopLeft(),
+                                                     colours::magenta.withAlpha (0.05f), loopArea.getBottomLeft(), false));
+            g.fillRect (loopArea);
+            g.setColour (colours::magenta);
+            g.drawText ("LOOP", (int) a + 5, getHeight() - 18, 60, 14, juce::Justification::left);
         }
     }
 }

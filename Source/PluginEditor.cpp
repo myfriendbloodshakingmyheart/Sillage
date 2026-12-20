@@ -5,8 +5,6 @@ using namespace sillage::ui;
 
 namespace
 {
-    juce::String u (const char* utf8) { return juce::String::fromUTF8 (utf8); }
-
     constexpr int editorWidth = 1120, editorHeight = 668;
 }
 
@@ -16,71 +14,83 @@ SillageEditor::SillageEditor (SillageProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
 
-    title.setText ("SILLAGE", juce::dontSendNotification);
-    title.setFont (juce::Font (juce::FontOptions (22.0f, juce::Font::bold)));
-    title.setColour (juce::Label::textColourId, colours::accent);
-    addAndMakeVisible (title);
-
-    loadButton.setButtonText ("Charger un son");
+    loadButton.setButtonText ("LOAD SOUND");
+    loadButton.setColour (juce::TextButton::buttonOnColourId, colours::yellow);
     loadButton.onClick = [this] { openFileChooser(); };
     addAndMakeVisible (loadButton);
 
     for (auto* l : { &fileLabel, &statusLabel, &rootLabel })
     {
-        l->setFont (juce::Font (juce::FontOptions (13.0f)));
+        l->setFont (juce::Font (juce::FontOptions (13.5f, juce::Font::bold)));
         addAndMakeVisible (*l);
     }
-    statusLabel.setColour (juce::Label::textColourId, colours::dim);
+    fileLabel.setColour (juce::Label::textColourId, colours::text);
+    statusLabel.setColour (juce::Label::textColourId, colours::lime);
+    rootLabel.setColour (juce::Label::textColourId, colours::yellow);
     rootLabel.setJustificationType (juce::Justification::centredRight);
 
     addAndMakeVisible (waveform);
     addAndMakeVisible (spectrum);
     spectrum.onSelectionChange = [this] (uint64_t mask) { processor.setSelection (mask); };
 
-    const juce::StringArray presetNames { "Tous", "Aucun", "Inverser", "Graves", u ("M\xc3\xa9" "diums"), "Aigus", "Pairs", "Impairs" };
-    for (const auto& name : presetNames)
+    struct Preset { const char* name; juce::Colour colour; const char* tip; };
+    const Preset presets[] = {
+        { "ALL",    colours::cyan,    "Select every partial" },
+        { "NONE",   colours::cyan,    "Deselect every partial" },
+        { "INVERT", colours::cyan,    "Swap selected and unselected partials" },
+        { "LOW",    colours::magenta, "Lowest third of the partials" },
+        { "MID",    colours::magenta, "Middle third of the partials" },
+        { "HIGH",   colours::magenta, "Highest third of the partials" },
+        { "EVEN",   colours::yellow,  "Even harmonics (2, 4, 6...) of the fundamental" },
+        { "ODD",    colours::yellow,  "Fundamental and odd harmonics (1, 3, 5...)" },
+    };
+    for (const auto& preset : presets)
     {
-        auto* b = presetButtons.add (new juce::TextButton (name));
-        const auto label = b->getButtonText();
-        b->onClick = [this, label] { applyPreset (label); };
+        auto* b = presetButtons.add (new juce::TextButton (preset.name));
+        b->setColour (juce::TextButton::buttonOnColourId, preset.colour);
+        b->setTooltip (preset.tip);
+        const juce::String name (preset.name);
+        b->onClick = [this, name] { applyPreset (name); };
         addAndMakeVisible (b);
     }
-    presetButtons[6]->setTooltip (u ("Harmoniques pairs (2, 4, 6\xe2\x80\xa6) par rapport \xc3\xa0 la fondamentale"));
-    presetButtons[7]->setTooltip (u ("Fondamentale et harmoniques impairs (1, 3, 5\xe2\x80\xa6)"));
 
-    selectionHint.setText (u ("Clique un partiel pour l'activer ou le couper, glisse pour en peindre plusieurs."),
-                           juce::dontSendNotification);
+    selectionHint.setText ("Click a partial to toggle it, drag to paint several.", juce::dontSendNotification);
     selectionHint.setColour (juce::Label::textColourId, colours::dim);
-    selectionHint.setFont (juce::Font (juce::FontOptions (12.0f)));
+    selectionHint.setFont (juce::Font (juce::FontOptions (12.5f)));
     selectionHint.setJustificationType (juce::Justification::centredRight);
     addAndMakeVisible (selectionHint);
 
-    addKnob (npartials,  "npartials",  u ("Nombre maximum de partiels gard\xc3\xa9s par l'analyse"));
-    addKnob (skip,       "skip",       u ("Marge apr\xc3\xa8s le pic d'attaque avant le d\xc3\xa9" "but de la queue"));
-    addKnob (prominence, "prominence", u ("De combien un pic doit d\xc3\xa9passer le bruit de fond pour compter comme partiel"));
-    addKnob (fmin,       "fmin",       u ("Fr\xc3\xa9quence la plus grave analys\xc3\xa9" "e"));
-    addKnob (fmax,       "fmax",       u ("Fr\xc3\xa9quence la plus aigu\xc3\xab analys\xc3\xa9" "e"));
+    addKnob (npartials,  "npartials",  "Maximum number of partials kept by the analysis", colours::cyan);
+    addKnob (skip,       "skip",       "Margin after the attack peak before the tail starts", colours::cyan);
+    addKnob (prominence, "prominence", "How far a peak must rise above the noise floor to count as a partial", colours::cyan);
+    addKnob (fmin,       "fmin",       "Lowest frequency analysed", colours::cyan);
+    addKnob (fmax,       "fmax",       "Highest frequency analysed", colours::cyan);
 
-    addKnob (mix,        "mix",        u ("0 : le vrai son filtr\xc3\xa9. 1 : resynth\xc3\xa8se par sinuso\xc3\xaf" "des."));
-    addKnob (residual,   "residual",   u ("Part du son d'origine gard\xc3\xa9" "e hors des partiels (souffle, bruit). 1 = queue intacte."));
-    addKnob (bandwidth,  "bandwidth",  u ("Largeur de la bande gard\xc3\xa9" "e autour de chaque partiel. Large : plus de grain, \xc3\xa9troit : plus pur."));
-    addKnob (contrast,   "contrast",   u ("Resynth\xc3\xa8se : 0 = tous les partiels au m\xc3\xaame niveau, 1 = niveaux naturels"));
-    addKnob (width,      "width",      u ("Resynth\xc3\xa8se : r\xc3\xa9partition des partiels dans la st\xc3\xa9r\xc3\xa9o"));
-    addToggle (loop,     "loop",       u ("Boucle sans couture : la note tient tant que la touche est enfonc\xc3\xa9" "e"));
-    addToggle (flatten,  "flatten",    u ("Compense la d\xc3\xa9" "croissance naturelle pour obtenir un drone stable"));
+    addKnob (mix,        "mix",        "0: the real sound, filtered. 1: additive resynthesis with sine waves.", colours::magenta);
+    addKnob (residual,   "residual",   "How much of the original sound is kept outside the partials (breath, noise). 1 = untouched tail.", colours::magenta);
+    addKnob (bandwidth,  "bandwidth",  "Width of the band kept around each partial. Wide: more grain. Narrow: purer.", colours::magenta);
+    addKnob (contrast,   "contrast",   "Resynthesis: 0 = all partials at the same level, 1 = natural levels", colours::magenta);
+    addKnob (width,      "width",      "Resynthesis: stereo spread of the partials", colours::magenta);
+    addToggle (loop,     "loop",       "Seamless loop: the note holds as long as the key is down", colours::magenta);
+    addToggle (flatten,  "flatten",    "Compensates the natural decay for a steady drone", colours::magenta);
 
-    addKnob (attack,     "attack",     u ("Mont\xc3\xa9" "e du son \xc3\xa0 l'appui de la touche"));
-    addKnob (release,    "release",    u ("Extinction apr\xc3\xa8s le rel\xc3\xa2" "chement de la touche"));
-    addKnob (gain,       "gain",       u ("Volume de sortie"));
-    addKnob (root,       "root",       u ("Touche qui joue le son \xc3\xa0 sa hauteur d'origine (si Note auto est coup\xc3\xa9" "e)"));
-    addToggle (rootAuto, "rootAuto",   u ("Utilise la fondamentale d\xc3\xa9tect\xc3\xa9" "e : le clavier joue juste"));
+    addKnob (attack,     "attack",     "Fade-in when a key is pressed", colours::lime);
+    addKnob (release,    "release",    "Fade-out after the key is released", colours::lime);
+    addKnob (gain,       "gain",       "Output volume", colours::lime);
+    addKnob (root,       "root",       "Key that plays the sound at its original pitch (when Auto root is off)", colours::lime);
+    addToggle (rootAuto, "rootAuto",   "Uses the detected fundamental: the keyboard plays in tune", colours::lime);
     rootAuto.button.onStateChange = [this] { root.slider.setEnabled (! rootAuto.button.getToggleState()); };
     root.slider.setEnabled (! rootAuto.button.getToggleState());
 
-    keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, colours::accent);
-    keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colours::accent.withAlpha (0.3f));
+    keyboard.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, colours::magenta);
+    keyboard.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colours::cyan.withAlpha (0.4f));
+    keyboard.setColour (juce::MidiKeyboardComponent::blackNoteColourId, juce::Colour (0xff2a0f55));
+    keyboard.setColour (juce::MidiKeyboardComponent::keySeparatorLineColourId, juce::Colour (0xffc9b8ff));
+    keyboard.setColour (juce::MidiKeyboardComponent::shadowColourId, colours::magenta.withAlpha (0.4f));
+    keyboard.setColour (juce::MidiKeyboardComponent::upDownButtonBackgroundColourId, colours::panel);
+    keyboard.setColour (juce::MidiKeyboardComponent::upDownButtonArrowColourId, colours::cyan);
     keyboard.setAvailableRange (24, 108);
-    keyboard.setKeyWidth (16.0f);
+    keyboard.setOctaveForMiddleC (4);
     addAndMakeVisible (keyboard);
 
     setSize (editorWidth, editorHeight);
@@ -94,29 +104,31 @@ SillageEditor::~SillageEditor()
     setLookAndFeel (nullptr);
 }
 
-void SillageEditor::addKnob (Knob& k, const juce::String& paramId, const juce::String& tooltip)
+void SillageEditor::addKnob (Knob& k, const juce::String& paramId, const juce::String& tooltip, juce::Colour colour)
 {
     k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 76, 16);
     k.slider.setTooltip (tooltip);
+    k.slider.setColour (juce::Slider::rotarySliderFillColourId, colour);
     k.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     k.slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     k.slider.setColour (juce::Slider::textBoxTextColourId, colours::text);
     addAndMakeVisible (k.slider);
     k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, paramId, k.slider);
 
-    k.label.setText (processor.apvts.getParameter (paramId)->getName (32), juce::dontSendNotification);
+    k.label.setText (processor.apvts.getParameter (paramId)->getName (32).toUpperCase(), juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
-    k.label.setFont (juce::Font (juce::FontOptions (11.5f)));
+    k.label.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
     k.label.setMinimumHorizontalScale (0.65f);
-    k.label.setColour (juce::Label::textColourId, colours::dim);
+    k.label.setColour (juce::Label::textColourId, colour);
     addAndMakeVisible (k.label);
 }
 
-void SillageEditor::addToggle (Toggle& t, const juce::String& paramId, const juce::String& tooltip)
+void SillageEditor::addToggle (Toggle& t, const juce::String& paramId, const juce::String& tooltip, juce::Colour colour)
 {
-    t.button.setButtonText (processor.apvts.getParameter (paramId)->getName (32));
+    t.button.setButtonText (processor.apvts.getParameter (paramId)->getName (32).toUpperCase());
     t.button.setClickingTogglesState (true);
     t.button.setTooltip (tooltip);
+    t.button.setColour (juce::TextButton::buttonOnColourId, colour);
     addAndMakeVisible (t.button);
     t.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, paramId, t.button);
 }
@@ -138,7 +150,7 @@ void SillageEditor::refresh()
     statusLabel.setText (processor.getStatus(), juce::dontSendNotification);
 
     if (analysis != nullptr && analysis->ok && analysis->fundamental > 0.0)
-        rootLabel.setText (u ("Fondamentale : ") + juce::String (analysis->fundamental, 1) + " Hz  ("
+        rootLabel.setText ("Fundamental: " + juce::String (analysis->fundamental, 1) + " Hz  ("
                            + SillageProcessor::noteName (processor.getDetectedRootNote()) + ")",
                            juce::dontSendNotification);
     else
@@ -175,14 +187,14 @@ void SillageEditor::applyPreset (const juce::String& name)
         return m;
     };
 
-    if      (name == "Tous")                mask = all;
-    else if (name == "Aucun")               mask = 0;
-    else if (name == "Inverser")            mask = ~processor.getSelection() & all;
-    else if (name == "Graves")              mask = range (0, (n + 2) / 3);
-    else if (name == u ("M\xc3\xa9" "diums")) mask = range ((n + 2) / 3, (2 * n + 2) / 3);
-    else if (name == "Aigus")               mask = range ((2 * n + 2) / 3, n);
-    else if (name == "Pairs")               mask = harmonics (true);
-    else if (name == "Impairs")             mask = harmonics (false);
+    if      (name == "ALL")    mask = all;
+    else if (name == "NONE")   mask = 0;
+    else if (name == "INVERT") mask = ~processor.getSelection() & all;
+    else if (name == "LOW")    mask = range (0, (n + 2) / 3);
+    else if (name == "MID")    mask = range ((n + 2) / 3, (2 * n + 2) / 3);
+    else if (name == "HIGH")   mask = range ((2 * n + 2) / 3, n);
+    else if (name == "EVEN")   mask = harmonics (true);
+    else if (name == "ODD")    mask = harmonics (false);
 
     processor.setSelection (mask);
     spectrum.setData (analysis, mask);
@@ -190,7 +202,7 @@ void SillageEditor::applyPreset (const juce::String& name)
 
 void SillageEditor::openFileChooser()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Choisir un son", juce::File(),
+    chooser = std::make_unique<juce::FileChooser> ("Choose a sound", juce::File(),
                                                    "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
@@ -219,21 +231,51 @@ void SillageEditor::filesDropped (const juce::StringArray& files, int, int)
 //==============================================================================
 void SillageEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::background);
+    const auto bounds = getLocalBounds().toFloat();
 
-    auto drawGroup = [&] (juce::Rectangle<int> r, const juce::String& name)
+    // Deep violet background with two soft neon glows
+    g.setGradientFill (juce::ColourGradient (colours::backgroundTop, 0.0f, 0.0f,
+                                             colours::backgroundBottom, 0.0f, bounds.getBottom(), false));
+    g.fillAll();
+    g.setGradientFill (juce::ColourGradient (colours::magenta.withAlpha (0.22f), bounds.getRight(), 0.0f,
+                                             colours::magenta.withAlpha (0.0f), bounds.getRight() - 520.0f, 0.0f, true));
+    g.fillAll();
+    g.setGradientFill (juce::ColourGradient (colours::cyan.withAlpha (0.16f), 0.0f, bounds.getBottom(),
+                                             colours::cyan.withAlpha (0.0f), 480.0f, bounds.getBottom(), true));
+    g.fillAll();
+
+    // Title in a neon gradient, with a glow
+    const juce::Rectangle<float> titleArea (12.0f, 12.0f, 140.0f, 34.0f);
+    const juce::Font titleFont (juce::FontOptions (26.0f, juce::Font::bold));
+    juce::GlyphArrangement glyphs;
+    glyphs.addFittedText (titleFont, "SILLAGE", titleArea.getX(), titleArea.getY(), titleArea.getWidth(),
+                          titleArea.getHeight(), juce::Justification::centredLeft, 1);
+    juce::Path titlePath;
+    glyphs.createPath (titlePath);
+    colours::strokeGlow (g, titlePath, colours::magenta.withAlpha (0.6f), 1.0f);
+    juce::ColourGradient titleGradient (colours::cyan, titleArea.getX(), 0.0f, colours::yellow, titleArea.getRight() - 20.0f, 0.0f, false);
+    titleGradient.addColour (0.5, colours::magenta);
+    g.setGradientFill (titleGradient);
+    g.fillPath (titlePath);
+
+    auto drawGroup = [&] (juce::Rectangle<int> r, const juce::String& name, juce::Colour neon)
     {
-        g.setColour (colours::panel);
-        g.fillRoundedRectangle (r.toFloat(), 8.0f);
-        g.setColour (colours::outline);
-        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 8.0f, 1.0f);
-        g.setColour (colours::accent);
-        g.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+        const auto rf = r.toFloat();
+        g.setColour (colours::panel.withAlpha (0.85f));
+        g.fillRoundedRectangle (rf, 10.0f);
+        g.setGradientFill (juce::ColourGradient (neon.withAlpha (0.18f), rf.getTopLeft(),
+                                                 neon.withAlpha (0.0f), rf.getTopLeft().translated (0.0f, 60.0f), false));
+        g.fillRoundedRectangle (rf, 10.0f);
+        juce::Path border;
+        border.addRoundedRectangle (rf.reduced (0.5f), 10.0f);
+        colours::strokeGlow (g, border, neon.withAlpha (0.7f), 1.0f);
+        g.setColour (neon);
+        g.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
         g.drawText (name, r.reduced (12, 6).removeFromTop (16), juce::Justification::left);
     };
-    drawGroup (analysisArea, "ANALYSE");
-    drawGroup (soundArea, "SON");
-    drawGroup (playArea, "JEU");
+    drawGroup (analysisArea, "ANALYSIS", colours::cyan);
+    drawGroup (soundArea, "SOUND", colours::magenta);
+    drawGroup (playArea, "PLAY", colours::lime);
 }
 
 void SillageEditor::layoutGroup (juce::Rectangle<int> area, std::initializer_list<Knob*> knobs,
@@ -243,10 +285,9 @@ void SillageEditor::layoutGroup (juce::Rectangle<int> area, std::initializer_lis
     r.removeFromTop (20);
     if (toggles.size() > 0)
     {
-        auto column = r.removeFromRight (84).reduced (2, 4);
-        const int h = 28;
-        const int top = column.getY() + (column.getHeight() - (int) toggles.size() * (h + 8)) / 2;
-        int y = top;
+        auto column = r.removeFromRight (90).reduced (2, 4);
+        const int h = 30;
+        int y = column.getY() + (column.getHeight() - (int) toggles.size() * (h + 8)) / 2;
         for (auto* t : toggles) { t->button.setBounds (column.getX(), y, column.getWidth(), h); y += h + 8; }
     }
     const int cell = r.getWidth() / (int) knobs.size();
@@ -263,11 +304,11 @@ void SillageEditor::resized()
     auto r = getLocalBounds().reduced (12);
 
     auto header = r.removeFromTop (34);
-    title.setBounds (header.removeFromLeft (120));
-    loadButton.setBounds (header.removeFromLeft (140).reduced (0, 3));
-    header.removeFromLeft (10);
-    rootLabel.setBounds (header.removeFromRight (300));
-    fileLabel.setBounds (header.removeFromLeft (260));
+    header.removeFromLeft (140); // title, painted
+    loadButton.setBounds (header.removeFromLeft (140).reduced (0, 2));
+    header.removeFromLeft (12);
+    rootLabel.setBounds (header.removeFromRight (320));
+    fileLabel.setBounds (header.removeFromLeft (250));
     statusLabel.setBounds (header);
 
     r.removeFromTop (8);
@@ -275,17 +316,15 @@ void SillageEditor::resized()
     r.removeFromTop (8);
 
     keyboard.setBounds (r.removeFromBottom (56));
-    keyboard.setKeyWidth ((float) keyboard.getWidth() / 50.0f); // 50 white keys from C0 to C7
+    keyboard.setKeyWidth ((float) keyboard.getWidth() / 50.0f); // 50 white keys from C1 to C8
     r.removeFromBottom (10);
 
     auto groups = r.removeFromBottom (150);
     r.removeFromBottom (8);
 
-    auto presets = r.removeFromBottom (28);
+    auto presets = r.removeFromBottom (30);
     for (auto* b : presetButtons)
-    {
         b->setBounds (presets.removeFromLeft (84).reduced (2, 0));
-    }
     selectionHint.setBounds (presets);
     r.removeFromBottom (8);
     spectrum.setBounds (r);

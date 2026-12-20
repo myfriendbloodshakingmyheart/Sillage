@@ -41,7 +41,7 @@ juce::String SillageProcessor::noteName (double midiNote)
 {
     const int nearest = (int) std::round (midiNote);
     const int cents = (int) std::round ((midiNote - nearest) * 100.0);
-    auto name = juce::MidiMessage::getMidiNoteName (nearest, true, true, 3);
+    auto name = juce::MidiMessage::getMidiNoteName (nearest, true, true, 4);
     if (cents != 0)
         name << (cents > 0 ? " +" : " ") << cents << " ct";
     return name;
@@ -52,30 +52,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout SillageProcessor::createLayo
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
     // Analysis (re-analyses the sound)
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "npartials", 1 }, u ("Partiels"), 1, sillage::maxPartials, 32));
-    layout.add (floatParam ("skip",       u ("D\xc3\xa9" "but queue"), skewed (0.0f, 2000.0f, 200.0f), 150.0f, "ms", 0));
-    layout.add (floatParam ("prominence", u ("\xc3\x89mergence"),  { 0.0f, 40.0f, 0.1f }, 12.0f, "dB", 1));
-    layout.add (floatParam ("fmin",       u ("Fr\xc3\xa9q. min"), skewed (10.0f, 2000.0f, 100.0f), 30.0f, "Hz", 0));
-    layout.add (floatParam ("fmax",       u ("Fr\xc3\xa9q. max"), skewed (500.0f, 20000.0f, 5000.0f), 10000.0f, "Hz", 0));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "npartials", 1 }, u ("Partials"), 1, sillage::maxPartials, 32));
+    layout.add (floatParam ("skip",       u ("Tail start"), skewed (0.0f, 2000.0f, 200.0f), 150.0f, "ms", 0));
+    layout.add (floatParam ("prominence", u ("Prominence"),  { 0.0f, 40.0f, 0.1f }, 12.0f, "dB", 1));
+    layout.add (floatParam ("fmin",       u ("Min freq"), skewed (10.0f, 2000.0f, 100.0f), 30.0f, "Hz", 0));
+    layout.add (floatParam ("fmax",       u ("Max freq"), skewed (500.0f, 20000.0f, 5000.0f), 10000.0f, "Hz", 0));
 
     // Rendering (rebuilds the tail)
-    layout.add (floatParam ("residual",  u ("R\xc3\xa9sidu"), { 0.0f, 1.0f }, 0.0f, "", 2));
-    layout.add (floatParam ("bandwidth", u ("Bande"), skewed (3.0f, 200.0f, 25.0f), 20.0f, "Hz", 1));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "loop", 1 }, u ("Boucle"), true));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "flatten", 1 }, u ("Tenue"), false));
+    layout.add (floatParam ("residual",  u ("Residual"), { 0.0f, 1.0f }, 0.0f, "", 2));
+    layout.add (floatParam ("bandwidth", u ("Bandwidth"), skewed (3.0f, 200.0f, 25.0f), 20.0f, "Hz", 1));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "loop", 1 }, u ("Loop"), true));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "flatten", 1 }, u ("Sustain"), false));
 
     // Real time
-    layout.add (floatParam ("mix",      u ("Filtr\xc3\xa9 / Synth"), { 0.0f, 1.0f }, 0.0f, "", 2));
-    layout.add (floatParam ("contrast", u ("Contraste"), { 0.0f, 1.0f }, 1.0f, "", 2));
-    layout.add (floatParam ("width",    u ("Largeur"), { 0.0f, 1.0f }, 0.6f, "", 2));
-    layout.add (floatParam ("attack",   u ("Attaque"), skewed (0.005f, 10.0f, 0.3f), 0.05f, "s", 3));
-    layout.add (floatParam ("release",  u ("Rel\xc3\xa2" "chement"), skewed (0.01f, 20.0f, 1.0f), 1.5f, "s", 2));
+    layout.add (floatParam ("mix",      u ("Filter / Synth"), { 0.0f, 1.0f }, 0.0f, "", 2));
+    layout.add (floatParam ("contrast", u ("Contrast"), { 0.0f, 1.0f }, 1.0f, "", 2));
+    layout.add (floatParam ("width",    u ("Width"), { 0.0f, 1.0f }, 0.6f, "", 2));
+    layout.add (floatParam ("attack",   u ("Attack"), skewed (0.005f, 10.0f, 0.3f), 0.05f, "s", 3));
+    layout.add (floatParam ("release",  u ("Release"), skewed (0.01f, 20.0f, 1.0f), 1.5f, "s", 2));
     layout.add (floatParam ("gain",     u ("Volume"), { -48.0f, 12.0f, 0.1f }, 0.0f, "dB", 1));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "rootAuto", 1 }, u ("Note auto"), true));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "root", 1 }, u ("Note de base"), 0, 127, 60,
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "rootAuto", 1 }, u ("Auto root"), true));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "root", 1 }, u ("Root note"), 0, 127, 60,
         juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int)
         {
-            return juce::MidiMessage::getMidiNoteName (v, true, true, 3);
+            return juce::MidiMessage::getMidiNoteName (v, true, true, 4);
         })));
 
     return layout;
@@ -101,7 +101,7 @@ SillageProcessor::SillageProcessor()
     for (auto& id : analysisParams) apvts.addParameterListener (id, this);
     for (auto& id : renderParams)   apvts.addParameterListener (id, this);
 
-    status = u ("Charge un son (glisser-d\xc3\xa9poser ou bouton \xc2\xab Charger \xc2\xbb)");
+    status = u ("Load a sound: drag and drop, or LOAD SOUND");
     startTimerHz (20);
 }
 
@@ -153,7 +153,7 @@ bool SillageProcessor::loadSample (const juce::File& file, bool keepSelection)
     std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
     if (reader == nullptr)
     {
-        status = u ("Format non reconnu : ") + file.getFileName();
+        status = u ("Unsupported format: ") + file.getFileName();
         ++version;
         return false;
     }
@@ -252,7 +252,7 @@ void SillageProcessor::launchJob (bool reanalyse)
     auto aliveFlag = alive;
 
     busy = true;
-    status = reanalyse ? u ("Analyse\xe2\x80\xa6") : u ("Rendu\xe2\x80\xa6");
+    status = reanalyse ? u ("Analysing...") : u ("Rendering...");
     ++version;
 
     pool.addJob ([this, generation, src, previous, aSettings, rSettings, mask, reanalyse, keepMask, aliveFlag]
@@ -321,7 +321,7 @@ void SillageProcessor::setStateInformation (const void* data, int size)
     }
     else if (path.isNotEmpty())
     {
-        status = u ("Son introuvable : ") + path;
+        status = u ("Sound not found: ") + path;
         ++version;
     }
 }

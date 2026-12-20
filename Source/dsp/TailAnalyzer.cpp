@@ -48,7 +48,7 @@ AnalysisResult::Ptr analyseTail (const SourceAudio& source, const AnalysisSettin
 
     if (total <= 0)
     {
-        result->message = juce::String::fromUTF8 ("Aucun son charg\xc3\xa9");
+        result->message = juce::String ("No sound loaded");
         return result;
     }
 
@@ -72,7 +72,7 @@ AnalysisResult::Ptr analyseTail (const SourceAudio& source, const AnalysisSettin
     const int avail = total - start;
     if (avail < (1 << minFftOrder))
     {
-        result->message = juce::String::fromUTF8 ("Queue trop courte : r\xc3\xa9" "duis \xc2\xab Ignorer l'attaque \xc2\xbb");
+        result->message = juce::String ("Tail too short: lower Tail start");
         return result;
     }
 
@@ -169,7 +169,7 @@ AnalysisResult::Ptr analyseTail (const SourceAudio& source, const AnalysisSettin
 
     if (chosen.empty())
     {
-        result->message = juce::String::fromUTF8 ("Aucun partiel trouv\xc3\xa9 : baisse l'\xc3\xa9mergence");
+        result->message = juce::String ("No partials found: lower Prominence");
         return result;
     }
 
@@ -198,7 +198,7 @@ AnalysisResult::Ptr analyseTail (const SourceAudio& source, const AnalysisSettin
     result->binHz = sr / N;
 
     result->ok = true;
-    result->message = juce::String ((int) result->partials.size()) + " partiels";
+    result->message = juce::String ((int) result->partials.size()) + " partials found";
     return result;
 }
 

@@ -33,8 +33,8 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
     };
 
-    void addKnob (Knob&, const juce::String& paramId, const juce::String& tooltip);
-    void addToggle (Toggle&, const juce::String& paramId, const juce::String& tooltip);
+    void addKnob (Knob&, const juce::String& paramId, const juce::String& tooltip, juce::Colour colour);
+    void addToggle (Toggle&, const juce::String& paramId, const juce::String& tooltip, juce::Colour colour);
     void timerCallback() override;
     void refresh();
     void openFileChooser();
@@ -45,7 +45,7 @@ private:
     sillage::ui::SillageLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltipWindow { this, 600 };
 
-    juce::Label title, fileLabel, statusLabel, rootLabel;
+    juce::Label fileLabel, statusLabel, rootLabel;
     juce::TextButton loadButton;
     std::unique_ptr<juce::FileChooser> chooser;
 
