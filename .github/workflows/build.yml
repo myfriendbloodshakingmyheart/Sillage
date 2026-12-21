@@ -41,6 +41,22 @@ jobs:
         shell: bash
         run: ./build/SillageTests_artefacts/Release/SillageTests
 
+      - name: Max external (configure)
+        if: runner.os != 'Linux'
+        run: cmake -S max -B build-max -DMAX_SDK_PACKAGE_OUT_OF_TREE=ON -DCMAKE_BUILD_TYPE=Release
+
+      - name: Max external (build)
+        if: runner.os != 'Linux'
+        run: cmake --build build-max --config Release --parallel 4
+
+      - name: Upload Max package
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sillage-Max-${{ matrix.name }}
+          path: build-max/package
+          if-no-files-found: error
+
       - name: Upload plugins
         uses: actions/upload-artifact@v4
         with:
