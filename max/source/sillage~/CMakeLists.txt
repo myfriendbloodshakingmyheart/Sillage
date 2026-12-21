@@ -13,6 +13,10 @@ target_sources(sillage_tilde PRIVATE
 
 target_include_directories(sillage_tilde PRIVATE ${SILLAGE_SOURCE_DIR})
 
+if(WIN32)
+    # Keep windows.h from defining min and max macros
+    target_compile_definitions(sillage_tilde PRIVATE NOMINMAX)
+endif()
 if(MSVC)
     target_compile_options(sillage_tilde PRIVATE /utf-8)
 endif()

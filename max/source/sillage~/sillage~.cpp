@@ -22,6 +22,12 @@
              partials, selection, npart).
 */
 
+// windows.h (pulled in by the Max headers) must not define min and max macros:
+// they would break std::min and std::max.
+#ifndef NOMINMAX
+ #define NOMINMAX
+#endif
+
 #include "ext.h"
 #include "ext_obex.h"
 #include "ext_buffer.h"
