@@ -3,8 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "dsp/SillageTypes.h"
-#include "dsp/SillageVoice.h"
+#include "core/SillageCore.h"
+#include "SillageVoice.h"
 #include <atomic>
 #include <memory>
 
@@ -43,7 +43,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     // VoiceContext
-    sillage::RenderedTail::Ptr getCurrentTail() override;
+    sillage::TailPtr getCurrentTail() override;
     double getRootNote() override;
 
     // Used by the editor (message thread)
@@ -51,9 +51,9 @@ public:
     void setSelection (uint64_t mask);
     uint64_t getSelection() const { return selectionMask.load(); }
 
-    sillage::SourceAudio::Ptr getSource() const        { return source; }
-    sillage::AnalysisResult::Ptr getAnalysis() const   { return analysis; }
-    sillage::RenderedTail::Ptr getTailForDisplay()     { return getCurrentTail(); }
+    sillage::SourcePtr getSource() const               { return source; }
+    sillage::AnalysisPtr getAnalysis() const           { return analysis; }
+    sillage::TailPtr getTailForDisplay()               { return getCurrentTail(); }
     juce::String getStatus() const                     { return status; }
     bool isBusy() const                                { return busy; }
     int getVersion() const                             { return version.load(); }
@@ -71,18 +71,18 @@ private:
     void launchJob (bool reanalyse);
     sillage::AnalysisSettings currentAnalysisSettings() const;
     sillage::RenderSettings currentRenderSettings() const;
-    void installTail (sillage::RenderedTail::Ptr tail);
+    void installTail (sillage::TailPtr tail);
 
     juce::Synthesiser synth;
     juce::AudioFormatManager formatManager;
 
-    sillage::SourceAudio::Ptr source;
-    sillage::AnalysisResult::Ptr analysis;
+    sillage::SourcePtr source;
+    sillage::AnalysisPtr analysis;
 
     juce::SpinLock tailLock;
-    sillage::RenderedTail::Ptr currentTail;
+    sillage::TailPtr currentTail;
     // Keeps every tail a voice may still hold, so that none is ever freed on the audio thread.
-    juce::ReferenceCountedArray<sillage::RenderedTail> keepAlive;
+    std::vector<sillage::TailPtr> keepAlive;
 
     std::atomic<uint64_t> selectionMask { ~uint64_t (0) };
     std::atomic<bool> analysisDirty { false }, renderDirty { false };

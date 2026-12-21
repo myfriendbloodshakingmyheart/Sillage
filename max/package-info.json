@@ -1,0 +1,20 @@
+{
+	"name" : "Sillage",
+	"displayname" : "Sillage",
+	"version" : "0.1.0",
+	"author" : "Sillage",
+	"description" : "sillage~ keeps only the resonance of a sound: tail analysis, partial selection, spectral filtering or additive resynthesis, played polyphonically without attack and without clicks.",
+	"tags" : [ "spectral", "resynthesis", "partials", "drone", "sampler" ],
+	"website" : "https://github.com/myfriendbloodshakingmyheart/Sillage",
+	"max_version_min" : "8.6",
+	"os" : {
+		"macintosh" : {
+			"platform" : [ "ia64", "aarch64" ],
+			"min_version" : "none"
+		},
+		"windows" : {
+			"platform" : [ "x64" ],
+			"min_version" : "none"
+		}
+	}
+}

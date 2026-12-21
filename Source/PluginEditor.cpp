@@ -146,7 +146,7 @@ void SillageEditor::refresh()
     auto source = processor.getSource();
     auto analysis = processor.getAnalysis();
 
-    fileLabel.setText (source != nullptr ? source->name : juce::String(), juce::dontSendNotification);
+    fileLabel.setText (source != nullptr ? juce::String (source->name) : juce::String(), juce::dontSendNotification);
     statusLabel.setText (processor.getStatus(), juce::dontSendNotification);
 
     if (analysis != nullptr && analysis->ok && analysis->fundamental > 0.0)
@@ -165,37 +165,7 @@ void SillageEditor::applyPreset (const juce::String& name)
     auto analysis = processor.getAnalysis();
     if (analysis == nullptr || ! analysis->ok) return;
 
-    const int n = (int) analysis->partials.size();
-    const uint64_t all = sillage::allPartialsMask (n);
-    uint64_t mask = 0;
-
-    auto range = [&] (int from, int to)
-    {
-        uint64_t m = 0;
-        for (int i = from; i < to; ++i) m |= uint64_t (1) << i;
-        return m;
-    };
-    auto harmonics = [&] (bool even)
-    {
-        uint64_t m = 0;
-        const double f0 = analysis->fundamental;
-        for (int i = 0; i < n; ++i)
-        {
-            const int h = f0 > 0.0 ? std::max (1, (int) std::round (analysis->partials[(size_t) i].freq / f0)) : i + 1;
-            if ((h % 2 == 0) == even) m |= uint64_t (1) << i;
-        }
-        return m;
-    };
-
-    if      (name == "ALL")    mask = all;
-    else if (name == "NONE")   mask = 0;
-    else if (name == "INVERT") mask = ~processor.getSelection() & all;
-    else if (name == "LOW")    mask = range (0, (n + 2) / 3);
-    else if (name == "MID")    mask = range ((n + 2) / 3, (2 * n + 2) / 3);
-    else if (name == "HIGH")   mask = range ((2 * n + 2) / 3, n);
-    else if (name == "EVEN")   mask = harmonics (true);
-    else if (name == "ODD")    mask = harmonics (false);
-
+    const auto mask = sillage::selectionPreset (*analysis, processor.getSelection(), name.toLowerCase().toStdString());
     processor.setSelection (mask);
     spectrum.setData (analysis, mask);
 }

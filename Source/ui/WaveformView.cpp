@@ -4,7 +4,7 @@
 namespace sillage::ui
 {
 
-void WaveformView::setData (SourceAudio::Ptr newSource, AnalysisResult::Ptr newAnalysis, RenderedTail::Ptr newTail)
+void WaveformView::setData (SourcePtr newSource, AnalysisPtr newAnalysis, TailPtr newTail)
 {
     if (newSource != source)
         peaks.clear();
@@ -20,8 +20,8 @@ void WaveformView::computePeaks()
     const int w = getWidth();
     if (source == nullptr || w <= 0) return;
 
-    const int n = source->mono.getNumSamples();
-    const float* x = source->mono.getReadPointer (0);
+    const int n = (int) source->mono.size();
+    const float* x = source->mono.data();
     peaks.resize ((size_t) w);
     for (int px = 0; px < w; ++px)
     {
@@ -54,7 +54,7 @@ void WaveformView::paint (juce::Graphics& g)
     if (peaks.size() != (size_t) getWidth())
         computePeaks();
 
-    const int n = source->mono.getNumSamples();
+    const int n = (int) source->mono.size();
     const float mid = bounds.getCentreY(), halfH = bounds.getHeight() * 0.42f;
     const int tailPx = analysis != nullptr ? (int) ((juce::int64) analysis->tailStart * getWidth() / std::max (1, n)) : 0;
 

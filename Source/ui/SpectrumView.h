@@ -1,7 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include "../dsp/SillageTypes.h"
+#include "../core/SillageCore.h"
 #include <functional>
 
 namespace sillage::ui
@@ -12,7 +12,7 @@ namespace sillage::ui
 class SpectrumView : public juce::Component
 {
 public:
-    void setData (AnalysisResult::Ptr analysis, uint64_t selection);
+    void setData (AnalysisPtr analysis, uint64_t selection);
     std::function<void (uint64_t)> onSelectionChange;
 
     void paint (juce::Graphics&) override;
@@ -28,7 +28,7 @@ private:
     int partialNear (float x) const;
     void setPartial (int index, bool on);
 
-    AnalysisResult::Ptr analysis;
+    AnalysisPtr analysis;
     uint64_t selection = 0;
     double fLow = 20.0, fHigh = 20000.0, dbTop = 0.0, dbRange = 90.0;
     int hovered = -1;

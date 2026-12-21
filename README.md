@@ -1,6 +1,6 @@
 # Sillage
 
-**Sillage** est un instrument (VST3, AU, application autonome) qui ne garde d'un son que sa résonance.
+**Sillage** est un instrument (VST3, AU, application autonome, et objet Max `sillage~`) qui ne garde d'un son que sa résonance.
 
 On charge un son, Sillage repère la fin de l'attaque, analyse la queue et en extrait les partiels. On choisit ensuite les partiels à garder, un par un ou par groupes, et on joue le résultat au clavier MIDI, sans l'attaque et sans clic.
 
@@ -33,6 +33,47 @@ Deux moteurs, mélangeables :
 | | Tenue | Compense la décroissance naturelle (drone stable) |
 | Jeu | Attaque, Relâchement, Volume | Enveloppe et niveau |
 | | Note de base / Note auto | Touche qui joue le son à sa hauteur d'origine |
+
+## sillage~ pour Max
+
+Le même moteur existe sous forme d'objet Max/MSP, `sillage~`, à utiliser directement dans tes patchs. Ouvre son patch d'aide pour tout essayer.
+
+```
+[buffer~ mon_son]
+[sillage~ mon_son @partials 32 @mix 0.3]
+```
+
+| Message | Effet |
+|---|---|
+| `set <buffer~>` | Utilise ce buffer~ comme source. Sillage réanalyse tout seul quand on charge un nouveau son dedans |
+| `analyze` | Relit le buffer~ et relance l'analyse |
+| `note <hauteur> <vélocité>` ou `list` | Joue une note (vélocité 0 = relâchement), polyphonie de 16 voix |
+| `bend <demi-tons>`, `flush` | Pitch bend, relâche toutes les notes |
+| `all`, `none`, `invert`, `low`, `mid`, `high`, `even`, `odd` | Sélectionne des groupes de partiels |
+| `select 1 3 5`, `toggle 2` | Choisit des partiels précis (1 = le plus grave) |
+| `export <buffer~>` | Écrit les partiels choisis dans un buffer~ à 2 canaux (Hz, amplitude), puis envoie `npart N` : le format de `st_partials`, prêt pour un moteur additif en gen~ |
+| `dump` | Renvoie toutes les informations |
+
+Tous les réglages du plugin existent en attributs : `@partials`, `@tailstart`, `@prominence`, `@fmin`, `@fmax`, `@mix`, `@residual`, `@bandwidth`, `@contrast`, `@width`, `@loop`, `@sustain`, `@attack`, `@release`, `@gain`, `@autoroot`, `@root`.
+
+Sorties : signal gauche, signal droit, et une sortie d'informations (`status`, `fundamental`, `tailstart`, `partials`, `selection`, `npart`).
+
+### Installer sillage~
+
+Télécharge **Sillage-Max-macOS** ou **Sillage-Max-Windows** dans l'onglet **Actions** de GitHub, puis copie le dossier dans `Documents/Max 9/Packages/Sillage` (ou `Max 8`). Relance Max : `sillage~` est disponible partout. Sur Mac, débloque-le une fois :
+
+```bash
+xattr -dr com.apple.quarantine ~/Documents/Max\ 9/Packages/Sillage
+```
+
+### Compiler sillage~
+
+```bash
+cmake -S max -B build-max -DMAX_SDK_PACKAGE_OUT_OF_TREE=ON
+cmake --build build-max --config Release
+```
+
+Le paquet Max complet se trouve dans `build-max/package`. Le SDK Max est téléchargé automatiquement.
 
 ## Comment Sillage évite les clics
 
@@ -70,9 +111,17 @@ Ils vérifient l'analyse (fréquences retrouvées à moins de 0,5 Hz), la transp
 
 `SillagePluginCheck` (même option) teste le plugin complet : il génère un son, l'analyse, le joue en MIDI, enregistre le rendu et une capture de l'interface.
 
+`Tests/max` pilote `sillage~` sans Max, grâce à une imitation de l'API Max : buffer~, attributs, messages, notes, audio et export (Linux ou macOS) :
+
+```bash
+B=chemin/vers/max-sdk-base/c74support
+g++ -std=c++17 -pthread -DLINUX_VERSION -I$B -I$B/max-includes -I$B/msp-includes -ISource -ITests/max \
+    Tests/max/*.cpp max/source/sillage~/sillage~.cpp Source/core/*.cpp -o ExternalCheck && ./ExternalCheck
+```
+
 ### Compilation automatique
 
-À chaque envoi sur GitHub, l'action `Build` compile Sillage pour macOS, Windows et Linux, lance les tests et publie les plugins dans l'onglet **Actions**.
+À chaque envoi sur GitHub, l'action `Build` compile Sillage pour macOS, Windows et Linux, lance les tests et publie les plugins ainsi que le paquet Max `sillage~` (macOS et Windows) dans l'onglet **Actions**.
 
 Les plugins Mac compilés ainsi ne sont pas signés. Pour les utiliser, retire la quarantaine :
 
@@ -84,15 +133,18 @@ xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Sillage.vst3
 
 ```
 Source/
-  dsp/TailAnalyzer      détection de l'attaque, spectre moyen, plancher de bruit, pics
-  dsp/TailRenderer      filtre spectral (STFT), fondus, tenue, boucle sans couture
-  dsp/SillageVoice      voix MIDI : lecture interpolée + resynthèse additive
-  PluginProcessor       paramètres, état, analyse en arrière-plan
-  PluginEditor, ui/     interface
-Tests/                  tests du DSP et vérification du plugin complet
+  core/                 cœur DSP en C++ pur, partagé par le plugin et sillage~
+    Analyzer            détection de l'attaque, spectre moyen, plancher de bruit, pics, numéros d'harmoniques
+    Renderer            filtre spectral (STFT), fondus, tenue, boucle sans couture
+    Voice               une note : lecture interpolée + resynthèse additive, enveloppe
+    Engine              instrument polyphonique complet, analyse en arrière-plan
+  PluginProcessor       plugin JUCE : paramètres, état
+  PluginEditor, ui/     interface du plugin
+max/                    objet Max sillage~ et son patch d'aide
+Tests/                  tests du cœur, du plugin complet et de sillage~
 ```
 
-L'analyse et le rendu tournent sur un fil séparé. Le fil audio ne fait jamais d'allocation ni de libération de mémoire.
+L'analyse et le rendu tournent sur un fil séparé. Le fil audio ne fait jamais d'allocation ni de libération de mémoire. Une amélioration du cœur profite à la fois au plugin et à `sillage~`.
 
 ## Licence
 

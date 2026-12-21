@@ -1,11 +1,12 @@
 #include "SpectrumView.h"
 #include "SillageLookAndFeel.h"
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <cmath>
 
 namespace sillage::ui
 {
 
-void SpectrumView::setData (AnalysisResult::Ptr newAnalysis, uint64_t newSelection)
+void SpectrumView::setData (AnalysisPtr newAnalysis, uint64_t newSelection)
 {
     if (newAnalysis != analysis)
     {

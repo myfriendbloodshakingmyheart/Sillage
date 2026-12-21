@@ -1,7 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include "dsp/TailAnalyzer.h"
-#include "dsp/TailRenderer.h"
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -134,7 +133,7 @@ void SillageProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     synth.renderNextBlock (buffer, midi, 0, buffer.getNumSamples());
 }
 
-sillage::RenderedTail::Ptr SillageProcessor::getCurrentTail()
+sillage::TailPtr SillageProcessor::getCurrentTail()
 {
     const juce::SpinLock::ScopedLockType lock (tailLock);
     return currentTail;
@@ -164,14 +163,17 @@ bool SillageProcessor::loadSample (const juce::File& file, bool keepSelection)
     juce::AudioBuffer<float> temp (channels, length);
     reader->read (&temp, 0, length, 0, true, true);
 
-    sillage::SourceAudio::Ptr newSource = new sillage::SourceAudio();
+    auto newSource = std::make_shared<sillage::SourceAudio>();
     newSource->sampleRate = reader->sampleRate;
-    newSource->name = file.getFileName();
-    newSource->path = file.getFullPathName();
-    newSource->mono.setSize (1, length);
-    newSource->mono.clear();
+    newSource->name = file.getFileName().toStdString();
+    newSource->path = file.getFullPathName().toStdString();
+    newSource->mono.assign ((size_t) length, 0.0f);
     for (int c = 0; c < channels; ++c)
-        newSource->mono.addFrom (0, 0, temp, c, 0, length, 1.0f / (float) channels);
+    {
+        const float* in = temp.getReadPointer (c);
+        for (int i = 0; i < length; ++i)
+            newSource->mono[(size_t) i] += in[i] / (float) channels;
+    }
 
     source = newSource;
     keepSelectionOnNextAnalysis = keepSelection;
@@ -200,10 +202,10 @@ void SillageProcessor::parameterChanged (const juce::String& id, float)
 void SillageProcessor::timerCallback()
 {
     // Tails that no voice holds any more can now be freed, here on the message thread.
-    for (int i = keepAlive.size(); --i >= 0;)
-        if (keepAlive.getObjectPointerUnchecked (i)->getReferenceCount() == 1
-              && keepAlive.getObjectPointerUnchecked (i) != currentTail.get())
-            keepAlive.remove (i);
+    // use_count() == 1: only keepAlive still holds it.
+    keepAlive.erase (std::remove_if (keepAlive.begin(), keepAlive.end(),
+                                     [this] (const sillage::TailPtr& t) { return t != currentTail && t.use_count() == 1; }),
+                     keepAlive.end());
 
     if (source == nullptr || ! (analysisDirty || renderDirty))
         return;
@@ -259,7 +261,7 @@ void SillageProcessor::launchJob (bool reanalyse)
     {
         auto an = reanalyse ? sillage::analyseTail (*src, aSettings) : previous;
         const uint64_t useMask = (reanalyse && ! keepMask) ? sillage::allPartialsMask ((int) an->partials.size()) : mask;
-        auto tail = sillage::renderTail (*src, *an, useMask, rSettings);
+        auto tail = an->ok ? sillage::renderTail (*src, *an, useMask, rSettings) : nullptr;
 
         juce::MessageManager::callAsync ([this, generation, an, tail, useMask, aliveFlag]
         {
@@ -269,19 +271,19 @@ void SillageProcessor::launchJob (bool reanalyse)
             analysis = an;
             selectionMask = useMask;
             if (an->fundamental > 0.0)
-                detectedRoot = 69.0 + 12.0 * std::log2 (an->fundamental / 440.0);
-            installTail (an->ok ? tail : nullptr);
+                detectedRoot = sillage::frequencyToMidi (an->fundamental);
+            installTail (tail);
             busy = false;
-            status = an->message;
+            status = juce::String (an->message);
             ++version;
         });
     });
 }
 
-void SillageProcessor::installTail (sillage::RenderedTail::Ptr tail)
+void SillageProcessor::installTail (sillage::TailPtr tail)
 {
     if (tail != nullptr)
-        keepAlive.add (tail);
+        keepAlive.push_back (tail);
 
     const juce::SpinLock::ScopedLockType lock (tailLock);
     currentTail = tail;
@@ -291,7 +293,7 @@ void SillageProcessor::installTail (sillage::RenderedTail::Ptr tail)
 void SillageProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    state.setProperty ("samplePath", source != nullptr ? source->path : juce::String(), nullptr);
+    state.setProperty ("samplePath", source != nullptr ? juce::String (source->path) : juce::String(), nullptr);
     state.setProperty ("selection", juce::String::toHexString ((juce::int64) selectionMask.load()), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, dest);

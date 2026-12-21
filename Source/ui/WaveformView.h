@@ -1,7 +1,7 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
-#include "../dsp/SillageTypes.h"
+#include "../core/SillageCore.h"
 
 namespace sillage::ui
 {
@@ -10,16 +10,16 @@ namespace sillage::ui
 class WaveformView : public juce::Component
 {
 public:
-    void setData (SourceAudio::Ptr source, AnalysisResult::Ptr analysis, RenderedTail::Ptr tail);
+    void setData (SourcePtr source, AnalysisPtr analysis, TailPtr tail);
     void paint (juce::Graphics&) override;
     void resized() override { peaks.clear(); }
 
 private:
     void computePeaks();
 
-    SourceAudio::Ptr source;
-    AnalysisResult::Ptr analysis;
-    RenderedTail::Ptr tail;
+    SourcePtr source;
+    AnalysisPtr analysis;
+    TailPtr tail;
     std::vector<std::pair<float, float>> peaks;
 };
 

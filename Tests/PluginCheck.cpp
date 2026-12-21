@@ -135,7 +135,7 @@ int main (int argc, char** argv)
     std::printf ("etat restaure : selection %s (attendu %s), son %s\n",
                  juce::String::toHexString ((juce::int64) other->getSelection()).toRawUTF8(),
                  juce::String::toHexString ((juce::int64) odd).toRawUTF8(),
-                 other->getSource() != nullptr ? other->getSource()->name.toRawUTF8() : "absent");
+                 other->getSource() != nullptr ? other->getSource()->name.c_str() : "absent");
     other.reset();
     processor.reset();
     return 0;

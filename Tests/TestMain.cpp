@@ -1,12 +1,13 @@
 // Tests of the DSP core, without the plugin or the interface.
-// Build with -DSILLAGE_BUILD_TESTS=ON and run SillageTests.
+// Plain C++, no framework. Build with -DSILLAGE_BUILD_TESTS=ON and run SillageTests.
 
-#include "../Source/dsp/TailAnalyzer.h"
-#include "../Source/dsp/TailRenderer.h"
-#include "../Source/dsp/SillageVoice.h"
+#include "../Source/core/SillageCore.h"
+#include "../Source/core/Engine.h"
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <thread>
 
 using namespace sillage;
 
@@ -19,21 +20,23 @@ static void check (bool condition, const char* what, double value)
 }
 
 // A decaying sound with 5 partials, preceded by a noisy attack.
-static SourceAudio::Ptr makeTestSound (double sr = 44100.0, double seconds = 4.0)
+constexpr double twoPi = 6.283185307179586476925286766559;
+
+static std::shared_ptr<SourceAudio> makeTestSound (double sr = 44100.0, double seconds = 4.0)
 {
-    SourceAudio::Ptr src = new SourceAudio();
+    auto src = std::make_shared<SourceAudio>();
     src->sampleRate = sr;
     const int n = (int) (sr * seconds);
-    src->mono.setSize (1, n);
+    src->mono.resize ((size_t) n);
     std::mt19937 rng (1234);
     std::uniform_real_distribution<float> noise (-1.0f, 1.0f);
     const double partials[5][2] = { { 220, 1.0 }, { 440, 0.5 }, { 663, 0.3 }, { 1100, 0.2 }, { 2750, 0.1 } };
-    auto* x = src->mono.getWritePointer (0);
+    auto* x = src->mono.data();
     for (int i = 0; i < n; ++i)
     {
         const double t = i / sr;
         double s = 0.0;
-        for (auto& p : partials) s += p[1] * std::sin (juce::MathConstants<double>::twoPi * p[0] * t);
+        for (auto& p : partials) s += p[1] * std::sin (twoPi * p[0] * t);
         s *= std::exp (-0.5 * t);
         if (t < 0.05) s += noise (rng) * 3.0 * (1.0 - t / 0.05);
         s += noise (rng) * 0.002;
@@ -48,35 +51,20 @@ static double levelAt (const float* x, int n, double sr, double freq)
     double re = 0.0, im = 0.0;
     for (int i = 0; i < n; ++i)
     {
-        const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n);
-        const double ph = juce::MathConstants<double>::twoPi * freq * i / sr;
+        const double w = 0.5 - 0.5 * std::cos (twoPi * i / n);
+        const double ph = twoPi * freq * i / sr;
         re += x[i] * w * std::cos (ph);
         im -= x[i] * w * std::sin (ph);
     }
     return 20.0 * std::log10 (std::sqrt (re * re + im * im) + 1e-12);
 }
 
-struct TestContext : VoiceContext
-{
-    RenderedTail::Ptr tail;
-    std::atomic<float> mixV { 0.0f }, contrastV { 1.0f }, widthV { 0.6f }, attackV { 0.01f }, releaseV { 0.2f }, gainV { 0.0f };
-
-    TestContext()
-    {
-        mix = &mixV; contrast = &contrastV; width = &widthV;
-        attack = &attackV; release = &releaseV; gainDb = &gainV;
-    }
-    RenderedTail::Ptr getCurrentTail() override { return tail; }
-    double getRootNote() override { return 57.0; } // A3 = 220 Hz
-};
-
 // Largest jump between consecutive samples, relative to the peak level.
-static double worstJump (const juce::AudioBuffer<float>& b, int ch, double& peak)
+static double worstJump (const std::vector<float>& x, double& peak)
 {
-    const float* x = b.getReadPointer (ch);
     peak = 0.0;
     double jump = 0.0;
-    for (int i = 0; i < b.getNumSamples(); ++i)
+    for (size_t i = 0; i < x.size(); ++i)
     {
         peak = std::max (peak, (double) std::abs (x[i]));
         if (i > 0) jump = std::max (jump, (double) std::abs (x[i] - x[i - 1]));
@@ -104,6 +92,25 @@ int main()
     check (std::abs (an->partials[0].amp / std::exp (-0.5 * an->tailStart / sr) - 1.0) < 0.5,
            "amplitude du 1er partiel coherente", an->partials[0].amp);
 
+    // 1b. Harmonic numbers of a stretched (inharmonic) string: 14 partials, B = 0.0004.
+    {
+        AnalysisResult stretched;
+        stretched.fundamental = 110.0 * std::sqrt (1.0004);
+        for (int h = 1; h <= 14; ++h)
+            stretched.partials.push_back ({ 110.0 * h * std::sqrt (1.0 + 0.0004 * h * h), 1.0, 0.0 });
+        const auto numbers = harmonicNumbers (stretched);
+        bool right = true;
+        for (int h = 1; h <= 14; ++h) right = right && numbers[(size_t) h - 1] == h;
+        check (right, "numeros d'harmoniques d'une corde inharmonique", (double) numbers.back());
+        check (selectionPreset (stretched, 0, "odd") == 0x1555u, "preset odd sur corde inharmonique",
+               (double) selectionPreset (stretched, 0, "odd"));
+
+        // A missing harmonic (the 3rd) keeps the numbering right after it.
+        stretched.partials.erase (stretched.partials.begin() + 2);
+        const auto gap = harmonicNumbers (stretched);
+        check (gap[2] == 4 && gap.back() == 14, "harmonique manquant : numerotation conservee", (double) gap[2]);
+    }
+
     // 2. STFT with a mask of ones must give the input back.
     {
         std::vector<float> noise (20000);
@@ -122,13 +129,13 @@ int main()
     rs.loop = false;
     auto onlyFirst = renderTail (*src, *an, 1u, rs);
     {
-        const float* x = onlyFirst->audio.getReadPointer (0);
-        const int n = std::min (onlyFirst->audio.getNumSamples(), (int) sr);
+        const float* x = onlyFirst->audio.data();
+        const int n = std::min ((int) onlyFirst->audio.size(), (int) sr);
         const double l220 = levelAt (x, n, sr, 220.0), l440 = levelAt (x, n, sr, 440.0);
         check (l220 - l440 > 40.0, "partiel 2 retire (ecart en dB)", l220 - l440);
         check (std::abs (x[0]) < 1e-4, "debut a zero (fondu d'entree)", std::abs (x[0]));
-        check (std::abs (x[onlyFirst->audio.getNumSamples() - 1]) < 1e-4, "fin a zero (fondu de sortie)",
-               std::abs (x[onlyFirst->audio.getNumSamples() - 1]));
+        check (std::abs (x[onlyFirst->audio.size() - 1]) < 1e-4, "fin a zero (fondu de sortie)",
+               std::abs (x[onlyFirst->audio.size() - 1]));
     }
 
     // 4. Seamless loop: the jump across the loop point is no larger than inside the signal.
@@ -138,7 +145,7 @@ int main()
         rs.flatten = flatten == 1;
         auto looped = renderTail (*src, *an, allPartialsMask ((int) an->partials.size()), rs);
         check (looped->looping, rs.flatten ? "boucle creee (tenue)" : "boucle creee", (double) looped->loopStart);
-        const float* x = looped->audio.getReadPointer (0);
+        const float* x = looped->audio.data();
         double maxStep = 0.0;
         for (int i = looped->loopStart; i < looped->loopEnd; ++i)
             maxStep = std::max (maxStep, (double) std::abs (x[i] - x[i - 1]));
@@ -160,52 +167,78 @@ int main()
                startDb - endDb);
     }
 
-    // 5. Voices: note on, hold, note off, with both layers, at two pitches.
-    rs.flatten = false;
-    TestContext ctx;
-    ctx.tail = renderTail (*src, *an, allPartialsMask ((int) an->partials.size()), rs);
+    // 5. Engine: notes on, hold, notes off, both layers, at another sample rate than the source.
     for (float mixValue : { 0.0f, 0.5f, 1.0f })
     {
-        ctx.mixV = mixValue;
-        juce::Synthesiser synth;
-        synth.addSound (new SillageSound());
-        for (int v = 0; v < 4; ++v) synth.addVoice (new SillageVoice (ctx));
-        synth.setCurrentPlaybackSampleRate (48000.0); // different from the source rate on purpose
+        Engine engine;
+        engine.prepare (48000.0);
+        engine.autoRoot = true;
+        engine.mix = mixValue;
+        engine.attack = 0.01f;
+        engine.release = 0.2f;
+        engine.setSource (src);
+        for (int i = 0; i < 500 && (engine.isBusy() || engine.getTail() == nullptr); ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (10));
 
-        juce::AudioBuffer<float> out (2, 48000 * 4);
-        out.clear();
-        juce::MidiBuffer midi;
-        midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 100);
-        midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 24000);
-        midi.addEvent (juce::MidiMessage::noteOff (1, 57), 48000 * 2);
-        midi.addEvent (juce::MidiMessage::noteOff (1, 64), 48000 * 2 + 3000);
-
-        for (int pos = 0; pos < out.getNumSamples(); pos += 512)
+        const int total = 48000 * 4, block = 512;
+        std::vector<float> left ((size_t) total), right ((size_t) total);
+        for (int pos = 0; pos < total; pos += block)
         {
-            juce::MidiBuffer block;
-            for (const auto m : midi)
-                if (m.samplePosition >= pos && m.samplePosition < pos + 512)
-                    block.addEvent (m.getMessage(), m.samplePosition - pos);
-            juce::AudioBuffer<float> view (out.getArrayOfWritePointers(), 2, pos, std::min (512, out.getNumSamples() - pos));
-            synth.renderNextBlock (view, block, 0, view.getNumSamples());
+            if (pos == 0)            engine.noteOn (57, 0.8f);
+            if (pos == 24064)        engine.noteOn (64, 0.8f);
+            if (pos == 512 * 187)    engine.noteOff (57);
+            if (pos == 512 * 193)    engine.noteOff (64);
+            engine.process (left.data() + pos, right.data() + pos, std::min (block, total - pos));
         }
+        engine.collectGarbage();
 
         double peak = 0.0;
-        const double jump = worstJump (out, 0, peak);
+        const double jump = worstJump (left, peak);
         bool finite = true;
-        for (int i = 0; i < out.getNumSamples(); ++i)
-            finite = finite && std::isfinite (out.getSample (0, i)) && std::isfinite (out.getSample (1, i));
-        const double tailLevel = out.getMagnitude (0, 48000 * 3, 48000);
+        for (int i = 0; i < total; ++i)
+            finite = finite && std::isfinite (left[(size_t) i]) && std::isfinite (right[(size_t) i]);
+        float tailLevel = 0.0f;
+        for (int i = 48000 * 3; i < total; ++i) tailLevel = std::max (tailLevel, std::abs (left[(size_t) i]));
 
         char label[96];
-        std::snprintf (label, sizeof label, "voix mix=%.1f : pas de NaN", mixValue);
+        std::snprintf (label, sizeof label, "moteur mix=%.1f : pas de NaN", mixValue);
         check (finite, label, peak);
-        std::snprintf (label, sizeof label, "voix mix=%.1f : niveau raisonnable", mixValue);
+        std::snprintf (label, sizeof label, "moteur mix=%.1f : niveau raisonnable", mixValue);
         check (peak > 0.05 && peak < 2.0, label, peak);
-        std::snprintf (label, sizeof label, "voix mix=%.1f : aucun saut (clic)", mixValue);
+        std::snprintf (label, sizeof label, "moteur mix=%.1f : aucun saut (clic)", mixValue);
         check (jump < 0.2, label, jump);
-        std::snprintf (label, sizeof label, "voix mix=%.1f : silence apres le relachement", mixValue);
+        std::snprintf (label, sizeof label, "moteur mix=%.1f : silence apres le relachement", mixValue);
         check (tailLevel < 1e-6, label, tailLevel);
+    }
+
+    // 6. Engine: selection change while a note plays, then re-analysis with other settings.
+    {
+        Engine engine;
+        engine.prepare (44100.0);
+        engine.setSource (src);
+        for (int i = 0; i < 500 && (engine.isBusy() || engine.getTail() == nullptr); ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        std::vector<float> l (512), r (512);
+        engine.noteOn (57, 1.0f);
+        for (int b = 0; b < 50; ++b) engine.process (l.data(), r.data(), 512);
+        engine.setSelection (1u);
+        for (int i = 0; i < 500 && engine.isBusy(); ++i)
+        {
+            engine.process (l.data(), r.data(), 512);
+            std::this_thread::sleep_for (std::chrono::milliseconds (2));
+        }
+        check (engine.getTail() != nullptr && engine.getTail()->selected.size() == 1, "moteur : nouvelle selection rendue",
+               engine.getTail() != nullptr ? (double) engine.getTail()->selected.size() : -1.0);
+        AnalysisSettings fewer;
+        fewer.maxPartials = 3;
+        engine.setAnalysisSettings (fewer);
+        for (int i = 0; i < 500 && engine.isBusy(); ++i)
+            std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        check (engine.getAnalysis()->partials.size() == 3 && engine.getSelection() == 7u, "moteur : reanalyse a 3 partiels",
+               (double) engine.getAnalysis()->partials.size());
+        engine.allNotesOff();
+        for (int b = 0; b < 400; ++b) engine.process (l.data(), r.data(), 512);
+        engine.collectGarbage();
     }
 
     std::printf (failures == 0 ? "\nTous les tests passent.\n" : "\n%d test(s) en echec.\n", failures);

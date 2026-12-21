@@ -26,10 +26,12 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
+# Shared DSP core (plain C++), also used by the Max external in max/
 set(SILLAGE_DSP_SOURCES
-    Source/dsp/TailAnalyzer.cpp
-    Source/dsp/TailRenderer.cpp
-    Source/dsp/SillageVoice.cpp)
+    Source/core/Analyzer.cpp
+    Source/core/Renderer.cpp
+    Source/core/Voice.cpp
+    Source/core/Engine.cpp)
 
 set(SILLAGE_FORMATS VST3 Standalone)
 if(APPLE)
@@ -83,12 +85,10 @@ endif()
 endif()
 
 if(SILLAGE_BUILD_TESTS)
-    juce_add_console_app(SillageTests PRODUCT_NAME "SillageTests")
-    target_sources(SillageTests PRIVATE Tests/TestMain.cpp ${SILLAGE_DSP_SOURCES})
-    target_compile_definitions(SillageTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(SillageTests
-        PRIVATE juce::juce_audio_basics juce::juce_dsp
-        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    add_executable(SillageTests Tests/TestMain.cpp ${SILLAGE_DSP_SOURCES})
+    find_package(Threads REQUIRED)
+    target_link_libraries(SillageTests PRIVATE Threads::Threads)
+    set_target_properties(SillageTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/SillageTests_artefacts/$<CONFIG>")
     if(MSVC)
         target_compile_options(SillageTests PRIVATE /utf-8)
     endif()
